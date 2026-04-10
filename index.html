@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>迷你健康追蹤工具</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f8fafc;
+        }
+        .status-under { color: #0ea5e9; } /* 過輕 */
+        .status-normal { color: #10b981; } /* 正常 */
+        .status-over { color: #f59e0b; } /* 過重 */
+        .status-obese { color: #ef4444; } /* 肥胖 */
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-4xl mx-auto">
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl font-bold text-slate-800">🏃‍♂️ 迷你健康追蹤工具</h1>
+            <p class="text-slate-500 mt-2">紀錄您的身高體重，守護健康趨勢</p>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- 輸入區塊 -->
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+                <h2 class="text-xl font-semibold mb-4 text-slate-700">新增紀錄</h2>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-600 mb-1">身高 (cm)</label>
+                        <input type="number" id="heightInput" step="0.1" placeholder="例如: 175" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-600 mb-1">體重 (kg)</label>
+                        <input type="number" id="weightInput" step="0.1" placeholder="例如: 70" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <button onclick="saveRecord()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition duration-200">
+                        紀錄並儲存
+                    </button>
+                </div>
+                
+                <div id="currentResult" class="mt-6 p-4 bg-slate-50 rounded-xl hidden">
+                    <p class="text-sm text-slate-500">最新計算結果：</p>
+                    <div class="flex justify-between items-end mt-1">
+                        <span id="resBMI" class="text-2xl font-bold text-slate-800">--</span>
+                        <span id="resStatus" class="font-medium">--</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 圖表區塊 -->
+            <div class="md:col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+                <h2 class="text-xl font-semibold mb-4 text-slate-700">最近 30 筆 BMI 趨勢</h2>
+                <div class="h-64">
+                    <canvas id="bmiChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 列表區塊 -->
+        <div class="mt-8 bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div class="p-6 border-b border-slate-100 flex justify-between items-center">
+                <h2 class="text-xl font-semibold text-slate-700">歷史紀錄</h2>
+                <button onclick="exportToCSV()" class="flex items-center gap-2 text-sm bg-slate-800 hover:bg-slate-900 text-white py-2 px-4 rounded-lg transition">
+                    <span>匯出 CSV</span>
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left">
+                    <thead class="bg-slate-50 text-slate-500 text-sm uppercase">
+                        <tr>
+                            <th class="px-6 py-4 font-semibold">日期時間</th>
+                            <th class="px-6 py-4 font-semibold">身高 (cm)</th>
+                            <th class="px-6 py-4 font-semibold">體重 (kg)</th>
+                            <th class="px-6 py-4 font-semibold">BMI</th>
+                            <th class="px-6 py-4 font-semibold">狀態</th>
+                            <th class="px-6 py-4 font-semibold text-center">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="recordTableBody" class="divide-y divide-slate-100 text-slate-700">
+                        <!-- 資料由 JS 動態生成 -->
+                    </tbody>
+                </table>
+                <div id="emptyState" class="p-12 text-center text-slate-400 hidden">
+                    尚未有任何紀錄，請從上方輸入。
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let records = JSON.parse(localStorage.getItem('health_records')) || [];
+        let bmiChart;
+
+        // 初始化圖表
+        function initChart() {
+            const ctx = document.getElementById('bmiChart').getContext('2d');
+            bmiChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'BMI 數值',
+                        data: [],
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        borderWidth: 3,
+                        pointRadius: 4,
+                        pointBackgroundColor: '#3b82f6',
+                        fill: true,
+                        tension: 0.3
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: { 
+                            beginAtZero: false,
+                            grid: { color: '#f1f5f9' }
+                        },
+                        x: {
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+            updateUI();
+        }
+
+        // 判斷 BMI 狀態 (衛福部標準)
+        function getBMIStatus(bmi) {
+            if (bmi < 18.5) return { text: "體重過輕", class: "status-under" };
+            if (bmi >= 18.5 && bmi < 24) return { text: "健康體重", class: "status-normal" };
+            if (bmi >= 24 && bmi < 27) return { text: "體重過重", class: "status-over" };
+            return { text: "肥胖", class: "status-obese" };
+        }
+
+        // 儲存紀錄
+        function saveRecord() {
+            const h = parseFloat(document.getElementById('heightInput').value);
+            const w = parseFloat(document.getElementById('weightInput').value);
+
+            if (!h || !w || h <= 0 || w <= 0) {
+                alert("請輸入有效的身高與體重數據！");
+                return;
+            }
+
+            const bmi = parseFloat((w / ((h / 100) ** 2)).toFixed(1));
+            const statusInfo = getBMIStatus(bmi);
+            
+            const newRecord = {
+                id: Date.now(),
+                timestamp: new Date().toLocaleString('zh-TW', { hour12: false }),
+                height: h,
+                weight: w,
+                bmi: bmi,
+                status: statusInfo.text,
+                statusClass: statusInfo.class
+            };
+
+            records.unshift(newRecord);
+            if (records.length > 30) records.pop();
+
+            localStorage.setItem('health_records', JSON.stringify(records));
+            
+            // 顯示當前結果
+            document.getElementById('currentResult').classList.remove('hidden');
+            document.getElementById('resBMI').innerText = bmi;
+            document.getElementById('resStatus').innerText = statusInfo.text;
+            document.getElementById('resStatus').className = `font-medium ${statusInfo.class}`;
+
+            updateUI();
+            
+            // 清空輸入
+            document.getElementById('weightInput').value = "";
+        }
+
+        // 刪除紀錄
+        function deleteRecord(id) {
+            records = records.filter(r => r.id !== id);
+            localStorage.setItem('health_records', JSON.stringify(records));
+            updateUI();
+        }
+
+        // 更新介面 (表格與圖表)
+        function updateUI() {
+            const tableBody = document.getElementById('recordTableBody');
+            const emptyState = document.getElementById('emptyState');
+            
+            if (records.length === 0) {
+                tableBody.innerHTML = "";
+                emptyState.classList.remove('hidden');
+            } else {
+                emptyState.classList.add('hidden');
+                tableBody.innerHTML = records.map(r => `
+                    <tr class="hover:bg-slate-50 transition">
+                        <td class="px-6 py-4 text-sm text-slate-500">${r.timestamp}</td>
+                        <td class="px-6 py-4 font-medium">${r.height}</td>
+                        <td class="px-6 py-4 font-medium">${r.weight}</td>
+                        <td class="px-6 py-4 font-bold">${r.bmi}</td>
+                        <td class="px-6 py-4 font-medium ${r.statusClass}">${r.status}</td>
+                        <td class="px-6 py-4 text-center">
+                            <button onclick="deleteRecord(${r.id})" class="text-slate-300 hover:text-red-500 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                            </button>
+                        </td>
+                    </tr>
+                `).join('');
+            }
+
+            // 更新圖表 (需反轉陣列讓舊的在左，新的在右)
+            const chartData = [...records].reverse();
+            bmiChart.data.labels = chartData.map(r => r.timestamp.split(' ')[0]);
+            bmiChart.data.datasets[0].data = chartData.map(r => r.bmi);
+            bmiChart.update();
+        }
+
+        // 匯出 CSV
+        function exportToCSV() {
+            if (records.length === 0) {
+                alert("目前沒有紀錄可以匯出。");
+                return;
+            }
+
+            const headers = ["日期時間", "身高(cm)", "體重(kg)", "BMI", "狀態"];
+            const rows = records.map(r => [r.timestamp, r.height, r.weight, r.bmi, r.status]);
+            
+            let csvContent = "\uFEFF"; // 加入 BOM 確保 Excel 開啟不亂碼
+            csvContent += headers.join(",") + "\n";
+            rows.forEach(rowArray => {
+                csvContent += rowArray.join(",") + "\n";
+            });
+
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.setAttribute('hidden', '');
+            a.setAttribute('href', url);
+            a.setAttribute('download', `健康紀錄_${new Date().toLocaleDateString()}.csv`);
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        window.onload = initChart;
+    </script>
+</body>
+</html>
